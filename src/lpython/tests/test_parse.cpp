@@ -6,6 +6,7 @@
 #include <string>
 
 #include <lpython/bigint.h>
+#include <lpython/parser/parser.h>
 
 using LCompilers::TRY;
 using LCompilers::Result;
@@ -294,4 +295,52 @@ TEST_CASE("Test LCompilers::Allocator 2") {
     CHECK(v->size() == 5);
     // Must manually call the destructor:
     v->~vector<int>();
+}
+
+TEST_CASE("Function argument order validation") {
+    Allocator al(64 * 1024);
+
+    auto check_parse_error = [&](const std::string &code, const std::string &expected_msg) {
+        LCompilers::diag::Diagnostics diagnostics;
+        auto res = LCompilers::LPython::parse(al, code, 0, diagnostics);
+        CHECK(!res.ok);
+        REQUIRE(diagnostics.diagnostics.size() >= 1);
+        CHECK(diagnostics.diagnostics[0].message == expected_msg);
+    };
+
+    auto check_parse_ok = [&](const std::string &code) {
+        LCompilers::diag::Diagnostics diagnostics;
+        auto res = LCompilers::LPython::parse(al, code, 0, diagnostics);
+        CHECK(res.ok);
+    };
+
+    check_parse_error(
+        "def fn(arg1: i32 = 1, arg2: i32, arg3: i32) -> i32:\n"
+        "    return arg1 + arg2 + arg3\n",
+        "non-default argument follows default argument");
+
+    check_parse_error(
+        "def fn(a: i32 = 1, /, b: i32) -> i32:\n"
+        "    return a + b\n",
+        "non-default argument follows default argument");
+
+    check_parse_ok(
+        "def fn(a: i32 = 1, *, b: i32) -> i32:\n"
+        "    return a + b\n");
+
+    check_parse_ok(
+        "def fn(a: i32 = 1, *args, b: i32) -> i32:\n"
+        "    return a + b\n");
+
+    check_parse_error(
+        "fn(arg3=2, 1, 3)\n",
+        "positional argument follows keyword argument");
+
+    check_parse_error(
+        "fn(arg3=2, *args, 1)\n",
+        "positional argument follows keyword argument");
+
+    check_parse_ok("fn(arg3=2, *args)\n");
+
+    check_parse_ok("fn(1, arg3=2, arg2=3)\n");
 }
