@@ -6,6 +6,7 @@
 #include <string>
 
 #include <lpython/bigint.h>
+#include <lpython/parser/parser.h>
 
 using LCompilers::TRY;
 using LCompilers::Result;
@@ -294,4 +295,46 @@ TEST_CASE("Test LCompilers::Allocator 2") {
     CHECK(v->size() == 5);
     // Must manually call the destructor:
     v->~vector<int>();
+}
+
+TEST_CASE("CRLF blank lines in indented blocks") {
+    Allocator al(64 * 1024);
+
+    auto check_parse_ok = [&](const std::string &code) {
+        LCompilers::diag::Diagnostics diagnostics;
+        auto res = LCompilers::LPython::parse(al, code, 0, diagnostics);
+        CHECK(res.ok);
+    };
+
+    // Blank line (\r\n) inside an indented block (#2725)
+    check_parse_ok(
+        "def callme() -> i32:\r\n"
+        "    i: i32\r\n"
+        "\r\n"
+        "    for i in range(3):\r\n"
+        "        print(\"Hello!!!\")\r\n"
+        "\r\n"
+        "    return i\r\n"
+        "\r\n"
+        "if __name__ == \"__main__\":\r\n"
+        "    callme()\r\n");
+
+    // Whitespace-only blank line with CRLF
+    check_parse_ok(
+        "def f() -> i32:\r\n"
+        "    x: i32 = 1\r\n"
+        "    \r\n"
+        "    return x\r\n");
+
+    // Comment after colon with CRLF
+    check_parse_ok(
+        "def f():\r\n"
+        "# comment\r\n"
+        "    pass\r\n");
+
+    // 1-space indentation dedenting with CRLF
+    check_parse_ok(
+        "def f():\r\n"
+        " x = 1\r\n"
+        "y = 2\r\n");
 }
