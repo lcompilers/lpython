@@ -459,17 +459,23 @@ Arg** ARG2LIST(Allocator &al, Arg *x) {
         r->arguments.m_##x = _m_##x.p; \
         r->arguments.n_##x = _m_##x.n;
 
-#define FUNC_ARGS_(x, kw) \
+#define FUNC_ARGS_(x, kw, check_default_order) \
         if(n_##x > 0) { \
             for(size_t i = 0; i < n_##x; i++) { \
                 _m_##x.push_back(al, m_##x[i]->_arg); \
                 if(m_##x[i]->default_value) { \
                     if (kw == 0) { \
+                        seen_default = true; \
                         defaults.push_back(al, m_##x[i]->defaults); \
                     } else { \
                         kw_defaults.push_back(al, m_##x[i]->defaults); \
                     } \
                 } else { \
+                    if (check_default_order && seen_default) { \
+                        throw LCompilers::LPython::parser_local::ParserError( \
+                            "non-default argument follows default argument", \
+                            m_##x[i]->_arg.loc); \
+                    } \
                     if (kw == 1) { \
                         kw_defaults.push_back(al, \
                             (expr_t*)make_ConstantNone_t(al, l, nullptr)); \
@@ -486,6 +492,7 @@ static inline Args *FUNC_ARGS_01(Allocator &al, Location &l, Fn_Arg *parameters)
     defaults.reserve(al, 4);
     Vec<expr_t*> kw_defaults;
     kw_defaults.reserve(al, 4);
+    bool seen_default = false;
 
     FUNC_ARGS1_(posonlyargs);
     FUNC_ARGS1_(args);
@@ -497,25 +504,25 @@ static inline Args *FUNC_ARGS_01(Allocator &al, Location &l, Fn_Arg *parameters)
     if(parameters != nullptr) {
         Arg** m_posonlyargs = parameters->posonlyargs.p;
         size_t n_posonlyargs = parameters->posonlyargs.n;
-        FUNC_ARGS_(posonlyargs, 0);
+        FUNC_ARGS_(posonlyargs, 0, true);
     }
     if(parameters != nullptr && parameters->args_val) {
         Arg** m_args = parameters->args->args.p;
         size_t n_args = parameters->args->args.n;
-        FUNC_ARGS_(args, 0);
+        FUNC_ARGS_(args, 0, true);
 
         if(parameters->args->var_kw_val) {
             Arg** m_vararg = parameters->args->var_kw->vararg.p;
             size_t n_vararg = parameters->args->var_kw->vararg.n;
-            FUNC_ARGS_(vararg, 0);
+            FUNC_ARGS_(vararg, 0, false);
 
             Arg** m_kwonlyargs = parameters->args->var_kw->kwonlyargs.p;
             size_t n_kwonlyargs = parameters->args->var_kw->kwonlyargs.n;
-            FUNC_ARGS_(kwonlyargs, 1);
+            FUNC_ARGS_(kwonlyargs, 1, false);
 
             Arg** m_kwarg = parameters->args->var_kw->kwarg.p;
             size_t n_kwarg = parameters->args->var_kw->kwarg.n;
-            FUNC_ARGS_(kwarg, 2);
+            FUNC_ARGS_(kwarg, 2, false);
         }
     }
     r->arguments.m_kw_defaults = kw_defaults.p;
@@ -916,10 +923,17 @@ static inline Call_Arg *CALL_ARG(
     Vec<keyword_t> kws;
     kws.reserve(al, n_kw);
 
+    bool seen_kw = false;
     for (size_t i=0; i<n_expr_or_kw; i++) {
         if (m_expr_or_kw[i].star_arg != nullptr) {
+            if (seen_kw && !is_a<Starred_t>(*m_expr_or_kw[i].star_arg)) {
+                throw LCompilers::LPython::parser_local::ParserError(
+                    "positional argument follows keyword argument",
+                    m_expr_or_kw[i].star_arg->base.loc);
+            }
             exprs.push_back(al, m_expr_or_kw[i].star_arg);
         } else if (m_expr_or_kw[i].kw_arg != nullptr) {
+            seen_kw = true;
             kws.push_back(al, *m_expr_or_kw[i].kw_arg);
         }
     }
