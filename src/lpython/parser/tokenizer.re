@@ -320,7 +320,8 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
 
             whitespace {
                 if(cur[0] == '#') { continue; }
-                if(last_token == yytokentype::TK_NEWLINE && cur[0] == '\n') {
+                if(last_token == yytokentype::TK_NEWLINE
+                        && (cur[0] == '\n' || (cur[0] == '\r' && cur[1] == '\n'))) {
                     continue;
                 }
                 if (indent) {
@@ -461,7 +462,8 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
                     colon_actual_last_token = false;
                     indent = true;
                 } else if (cur[0] != ' ' && cur[0] != '\t' && cur[0] != '\n'
-                        && last_indent_length >= cur-tok) {
+                        && !(cur[0] == '\r' && cur[1] == '\n')
+                        && last_indent_length > 0) {
                     last_indent_length = 0;
                     dedent = 1;
                 }
@@ -481,7 +483,7 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
             "-" { RET(TK_MINUS) }
             "=" { RET(TK_EQUAL) }
             ":" {
-                    if(cur[0] == '\n' && !parenlevel){
+                    if((cur[0] == '\n' || (cur[0] == '\r' && cur[1] == '\n')) && !parenlevel){
                         colon_actual_last_token = true;
                     }
                     RET(TK_COLON);
